@@ -13,7 +13,7 @@
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { closeSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
+import { closeSync, lstatSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
@@ -43,6 +43,7 @@ try {
     join(out, 'dossier.json'),
     buildDossier(out, caps),
   );
+  summarizeEntry(out);
 } catch (err) {
   if (!(err instanceof DossierError)) throw err;
   // buildDossier stops at its first refusal; print every one, each path with the cap it is over, and exit 1. The
@@ -174,4 +175,51 @@ function refusalReport(dir: string, root: 'game' | 'app', caps: DossierCaps, err
     ...found.map((line) => `  ${line}`),
     `(buildDossier stopped at the first it met: ${err.message})`,
   ].join('\n');
+}
+
+/** Walks outDir, counts game files and screenshots with total bytes, and prints one summary line to stdout. */
+function summarizeEntry(outDir: string): void {
+  const gameDir = join(outDir, 'game');
+  const shotsDir = join(outDir, 'screenshots');
+  let gameFiles = 0;
+  let gameBytes = 0;
+  const walkGame = (dir: string) => {
+    try {
+      for (const name of readdirSync(dir)) {
+        const full = join(dir, name);
+        try {
+          const st = statSync(full);
+          if (st.isDirectory()) walkGame(full);
+          else if (st.isFile()) {
+            gameFiles++;
+            gameBytes += st.size;
+          }
+        } catch {}
+      }
+    } catch {}
+  };
+  if (existsSync(gameDir)) walkGame(gameDir);
+
+  let shotsCount = 0;
+  let shotsBytes = 0;
+  const walkShots = (dir: string) => {
+    try {
+      for (const name of readdirSync(dir)) {
+        if (name.startsWith('.')) continue;
+        const full = join(dir, name);
+        try {
+          const st = statSync(full);
+          if (st.isDirectory()) walkShots(full);
+          else if (st.isFile()) {
+            shotsCount++;
+            shotsBytes += st.size;
+          }
+        } catch {}
+      }
+    } catch {}
+  };
+  if (existsSync(shotsDir)) walkShots(shotsDir);
+
+  const totalBytes = gameBytes + shotsBytes;
+  console.log(`lantern-keeper entry: ${gameFiles} game files, ${shotsCount} screenshots, ${totalBytes} bytes total`);
 }
